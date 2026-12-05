@@ -1,0 +1,7 @@
+LIBRARY msimg32
+EXPORTS
+    vSetDdrawflag = px_vSetDdrawflag@0 @1
+    AlphaBlend = px_AlphaBlend@44 @2
+    DllInitialize = px_DllInitialize@12 @3
+    GradientFill = px_GradientFill@24 @4
+    TransparentBlt = px_TransparentBlt@44 @5

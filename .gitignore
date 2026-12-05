@@ -1,0 +1,6 @@
+dist/
+*.log
+*.ecc
+*.exe
+*.dll
+__pycache__/
