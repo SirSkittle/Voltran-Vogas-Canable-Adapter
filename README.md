@@ -270,6 +270,23 @@ emulator, link a Wine COM port to the printed pty, and run Vogas with
 | `ecc_tool.py` | decodes an `.ecc` with an Easimap `.ec2` definition file (not included) |
 | `h86.py`, `c166dis.py` | firmware image converter and minimal C166 disassembler, used for the protocol research |
 
+## Support and contributions
+
+This is a hobby project, provided as is. Bug reports and results from other
+systems are welcome as GitHub issues; help is best effort, with no guarantee
+of an answer or a fix.
+
+When reporting a problem, please include:
+
+* your ECU firmware (shown by `mbecal status` or in Vogas) and whether it is a
+  single or dual-ECU system;
+* your adapter and its firmware (slcan);
+* the log (`Log=1`, see "Log") from a run that shows the problem.
+
+Questions about tuning a specific car or LPG system in general are out of
+scope; ask your installer or an LPG forum. Pull requests with fixes,
+support for other firmware versions, or test results are welcome.
+
 ## License
 
 Copyright (C) 2026 the Voltran-Vogas-Canable-Adapter contributors.
