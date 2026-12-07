@@ -180,19 +180,45 @@ command prompt in that folder. Commands work with or without leading dashes.
 | `mbecal read <file.ecc> [--slave]` | Full calibration backup (`0000`–`FFFD`), same format as Vogas's "save calibration". |
 | `mbecal write <file.ecc> [--yes]` | Restores a file to both ECUs: every writable area that differs, including the values Vogas can't write. Shows what changes and asks for `YES`. Read-back check afterwards. |
 | `mbecal switchover <rpm> <kPa> [--yes]` | Sets the hidden petrol→LPG change-over limits (factory 2000 rpm, 60 kPa). Range 1000–3000 rpm, 30–100 kPa. |
+| `mbecal opentime <ms> [--no-refit] [--yes]` | Sets the LPG injector opening-time map (`0606`) flat to `<ms>` (0.5–4.0) and re-fits the base translation map so the gas pulses stay the same. See below. |
 
 `--master-only` limits a write to the master ECU (for testing; master and slave
 should always hold the same calibration).
 
 mbecal only writes the areas Vogas itself writes, plus three items Vogas
 doesn't know: the change-over limits (`0ECA`, `0F80`) and the LPG injector
-opening-time map (`0606`). These addresses were found in firmware `#980A793`,
+opening-time map (`0606`), which `mbecal opentime` changes together with the
+base map (`2160`, a Vogas area). These addresses were found in firmware `#980A793`,
 so **mbecal refuses to write to ECUs with any other firmware**.
 
 > **If you change the opening-time map (`0606`), always write with mbecal from
 > then on.** Vogas can't write it: writing a file from Vogas would change the
 > base map but keep whatever opening time the ECU has, and the two only fit
 > together.
+
+### Injector opening time (`mbecal opentime`)
+
+The gas injection time is `petrol pulse × base map factor × compensation +
+opening time`. The generic Voltran base calibration has a flat **2.00 ms**
+opening time, which Vogas can't show or change. With fast injectors that is
+too long: short pulses (overrun, light load) then get too much gas, and the
+base map can't take it out because its factors can't go below zero. Symptom:
+short-term fuel trims pinned at about −25 % on overrun on LPG while cruise is
+fine.
+
+`mbecal opentime 1.6` sets the map flat to 1.60 ms and, by default, raises the
+base map factors (`factor += (old − new) / (site ms × 0.9)`) so that every gas
+pulse stays within a few percent of what it was. So the command alone changes
+almost nothing in how the engine runs; it gives the base map room. Then lower
+the short-pulse sites (e.g. 1–3 ms) in Vogas, a little at a time, and check the
+fuel trims. `--no-refit` changes only the opening time (every gas pulse changes
+by the difference), for people who re-fit the map themselves.
+
+Limits: it only changes a flat map (it refuses a map with different values per
+cell), and a factor that would go below 0 or above 3.99 is clamped and
+reported. On the car this was developed on, 1.60 ms plus lower short-pulse
+sites fixed the overrun trims; see
+[docs/CALIBRATION_NOTES.md](docs/CALIBRATION_NOTES.md).
 
 What the hidden values do, and other calibration findings, are in
 [docs/CALIBRATION_NOTES.md](docs/CALIBRATION_NOTES.md).

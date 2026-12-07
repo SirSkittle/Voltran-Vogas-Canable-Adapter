@@ -13,6 +13,11 @@
  *                                            change the hidden petrol->LPG change-over
  *                                            limits (firmware 0793: rpm >= cal[0ECA],
  *                                            MAP <= cal[0F80]); Vogas cannot write these
+ *   mbecal opentime <ms> [--no-refit] [--master-only] [--yes]
+ *                                            set the LPG injector opening time map 0606 flat
+ *                                            to <ms>; by default the base translation map
+ *                                            2160 is re-fitted so that every gas pulse stays
+ *                                            the same (see the README)
  *
  * Only these calibration areas are ever written: the areas Vogas itself writes
  * (taken from a real Vogas write) plus the two change-over words and the LPG
@@ -431,6 +436,49 @@ static int status(void)
     return 0;
 }
 
+/* Set the opening-time map 0606 flat to `ms`. With refit, change the base
+ * translation map 2160 so the gas time (petrol x factor x comp + opening time)
+ * stays the same at every fuel-pulse site: factor += (old - new) / (site ms x comp).
+ * The overall compensation differs per car and load; REFIT_COMP is a typical
+ * value (0.85-0.95 seen on a real car), so pulses move by a few hundredths of
+ * a millisecond at most. Returns 0 when nothing could be done. */
+#define REFIT_COMP 0.9
+static int set_opentime(BYTE *img, double ms, int refit)
+{
+    double lo, hi, delta;
+    WORD raw = (WORD)(ms * 65536 / 13.13 + 0.5);
+    int k, clamped = 0;
+    ot_range(img, &lo, &hi);
+    if (hi - lo >= 0.005) {
+        printf("the opening-time map is not flat (%.2f-%.2f ms); mbecal only changes flat maps. Nothing written.\n", lo, hi);
+        return 0;
+    }
+    delta = lo - ms;
+    if (delta < 0.005 && delta > -0.005) { printf("the opening time is already %.2f ms\n", lo); return 1; }
+    printf("LPG injector opening time: %.2f ms -> %.2f ms\n", lo, ms);
+    for (k = 0; k < 256; k++) { img[0x0606 + 2 * k] = (BYTE)raw; img[0x0607 + 2 * k] = (BYTE)(raw >> 8); }
+    if (!refit) {
+        printf("--no-refit: the base map is NOT changed, so every gas pulse changes by %+.2f ms.\n", -delta);
+        return 1;
+    }
+    printf("base translation map re-fitted so the gas pulses stay the same (assumed compensation %.2f):\n", REFIT_COMP);
+    printf("  site ms  factor now -> new\n");
+    for (k = 0; k < 16; k++) {
+        double site = w16(img + 0x41C0 + 2 * k) * 104.85 / 65536;
+        double f = w16(img + 0x2160 + 2 * k) / 16384.0, nf = f;
+        if (site >= 0.5) nf = f + delta / (site * REFIT_COMP);
+        if (nf < 0) { nf = 0; clamped = 1; }
+        if (nf > 3.99) { nf = 3.99; clamped = 1; }
+        {
+            WORD r = (WORD)(nf * 16384 + 0.5);
+            img[0x2160 + 2 * k] = (BYTE)r; img[0x2161 + 2 * k] = (BYTE)(r >> 8);
+        }
+        printf("  %7.1f  %6.3f -> %6.3f\n", site, f, nf);
+    }
+    if (clamped) printf("NOTE: some factors hit their limit, so the gas pulses there do change. Check the result.\n");
+    return 1;
+}
+
 static int load_ecc(const char *fn, BYTE *img)
 {
     FILE *f = fopen(fn, "rb");
@@ -449,6 +497,7 @@ static void usage(void)
            "mbecal read <out.ecc> [--slave]\n"
            "mbecal write <in.ecc> [--yes]\n"
            "mbecal switchover <rpm 1000-3000> <max MAP kPa 30-100> [--yes]\n"
+           "mbecal opentime <ms 0.5-4.0> [--no-refit] [--yes]\n"
            "(--slave: read the slave instead of the master. --master-only: write only the master, for testing.)\n"
            "The command can also be written with dashes: --status, --read, --write, --switchover.\n"
            "Close Vogas first. Engine off, ignition on.\n");
@@ -456,13 +505,14 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    int i, yes = 0, necu = 2, slave = 0;
+    int i, yes = 0, necu = 2, slave = 0, refit = 1;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--yes")) yes = 1;
         else if (!strcmp(argv[i], "--master-only")) necu = 1;
         else if (!strcmp(argv[i], "--slave")) slave = 1;
+        else if (!strcmp(argv[i], "--no-refit")) refit = 0;
     }
-    if (argc >= 2) while (argv[1][0] == '-' && argv[1][1] && strcmp(argv[1], "--yes") && strcmp(argv[1], "--slave") && strcmp(argv[1], "--master-only")) argv[1]++;
+    if (argc >= 2) while (argv[1][0] == '-' && argv[1][1] && strcmp(argv[1], "--yes") && strcmp(argv[1], "--slave") && strcmp(argv[1], "--master-only") && strcmp(argv[1], "--no-refit")) argv[1]++;
     if (argc >= 2 && !strcmp(argv[1], "status")) {
         if (!open_box()) return 1;
         return status();
@@ -497,6 +547,14 @@ int main(int argc, char **argv)
         want[0x0ECA] = (BYTE)rpm; want[0x0ECB] = (BYTE)(rpm >> 8);
         want[0x0F80] = (BYTE)raw; want[0x0F81] = (BYTE)(raw >> 8);
         printf("new:     change to LPG at >= %d rpm and MAP <= %.1f kPa\n", rpm, 5.5 + raw * 511.1 / 65536);
+        return do_write(necu, yes);
+    }
+    if (!strcmp(argv[1], "opentime")) {
+        double ms = atof(argv[2]);
+        if (ms < 0.5 || ms > 4.0) { usage(); return 2; }
+        if (!open_box()) return 1;
+        if (!unlock(&ECUS[0]) || !read_full(&ECUS[0], want)) { printf("master ECU does not answer\n"); return 1; }
+        if (!set_opentime(want, ms, refit)) return 1;
         return do_write(necu, yes);
     }
     usage();
