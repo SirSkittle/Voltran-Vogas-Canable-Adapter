@@ -16,6 +16,7 @@ backups, restores, and some calibration values Vogas doesn't show.
 > change what you understand. Vogas, Voltran and MBE are names of their
 > respective owners. No Voltran/MBE software or firmware is included here; you
 > need your own copy of Vogas.
+> I´m not responsible for wrong fuel maps, broken ecus or you setting your car on fire.
 
 > **AI-assisted code.** Most of the reverse engineering, code and documentation
 > in this repository was produced with an AI assistant (Claude, by Anthropic).
